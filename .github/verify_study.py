@@ -40,7 +40,35 @@ def source_hashes(source, destination):
     return checked
 
 
+def normalized_stl(contents):
+    # OpenSCAD can emit identical oriented facets in a different order.
+    lines = contents.decode("ascii").splitlines()
+    if not lines or not lines[0].startswith("solid ") or not lines[-1].startswith("endsolid "):
+        raise ValueError("expected an ASCII STL solid")
+    facets = lines[1:-1]
+    if not facets or len(facets) % 7:
+        raise ValueError("incomplete STL facets")
+
+    def vector(line, prefix):
+        tokens = line.split()
+        if tokens[:-3] != prefix.split():
+            raise ValueError(f"invalid STL vector: {line}")
+        return tuple(float(value) or 0.0 for value in tokens[-3:])
+
+    triangles = []
+    for index in range(0, len(facets), 7):
+        normal, loop, a, b, c, endloop, endfacet = facets[index:index + 7]
+        if (loop.strip(), endloop.strip(), endfacet.strip()) != ("outer loop", "endloop", "endfacet"):
+            raise ValueError("invalid STL facet structure")
+        points = [vector(line, "vertex") for line in (a, b, c)]
+        ordered = min(tuple(points[i:] + points[:i]) for i in range(3))
+        triangles.append((vector(normal, "facet normal"), ordered))
+    return json.dumps(sorted(triangles), allow_nan=False, separators=(",", ":")).encode()
+
+
 def normalized(path, contents):
+    if path.suffix == ".stl":
+        return normalized_stl(contents)
     if path.suffix in {".json", ".gbrjob"}:
         data = json.loads(contents)
         data.pop("date", None)
@@ -97,7 +125,10 @@ def run_outputs(study, output):
                                     env={**os.environ, "LC_ALL": "C.UTF-8", "TZ": "UTC"})
             display = shlex.join(command)
             log.write(f"$ {display}\n{result.stdout}\nExit: {result.returncode}\n")
-            exit_codes[" ".join(command[:3]) if command[0] == "kicad-cli" else Path(command[0]).name] = result.returncode
+            display_name = Path(command[0]).name
+            if command[0] == "kicad-cli":
+                display_name = " ".join(command[:4] if command[2] == "export" else command[:3])
+            exit_codes[display_name] = result.returncode
             if result.returncode not in allowed:
                 failures.append([display, result.returncode])
             if command[0] == sys.executable:
@@ -130,7 +161,9 @@ def main():
               and original["hashes"] == migrated["hashes"])
     with ZipFile(source / "fab" / f"{BOARD}-gerbers.zip") as archive:
         checked_in_gerbers = {
-            name: digest(normalized(Path(name), archive.read(name)))
+            name: digest(normalized(Path(name), archive.read(name)).replace(
+                b"8.0.9-8.0.9-0~ubuntu24.04.1", b"8.0.9"
+            ))
             for name in archive.namelist()
         }
     rebuilt_gerbers = {
@@ -140,7 +173,8 @@ def main():
     historical_matches = {
         "gerbers_and_drills": checked_in_gerbers == rebuilt_gerbers,
         "centroid_csv": source_files[f"fab/{BOARD}-cpl.csv"] == original["hashes"].get("centroid.csv"),
-        "stl": source_files[f"mechanical/{MODEL}.stl"] == original["hashes"].get(f"{MODEL}.stl"),
+        "stl": digest(normalized_stl((source / "mechanical" / f"{MODEL}.stl").read_bytes()))
+        == original["hashes"].get(f"{MODEL}.stl"),
     }
     summary = {
         "checked_in_exports_match_fresh_original": historical_matches,

@@ -6,6 +6,8 @@ The first standalone commit lineage reproduces the exact project subtree at orig
 
 KiCad report and fabrication hashes omit creation-time metadata and the report's checkout path. Gerber archives are compared by normalized member content. The report also records whether the fresh original exports match the checked-in historical exports. Study rule-check violations are compared against the source baseline, and the raw reports retain them. The original BOM stub and checked-in fabrication and mechanical files are preserved byte for byte. Source has no firmware build or separate board generator. The five project-local footprints overlap with the sibling study, while their symbol files differ. Existing project-local paths are retained for reproducible exports.
 
+The historical Gerber comparison treats the recorded Ubuntu package label and upstream container label for KiCad 8.0.9 as equivalent. The STL comparison sorts oriented facets and allows cyclic rotation of each facet's vertices. Coordinates, normals, winding and duplicate facets remain part of the comparison.
+
 From the standalone root, with KiCad 8 and OpenSCAD installed and the original repository at the pinned revision, run:
 
 ```sh
