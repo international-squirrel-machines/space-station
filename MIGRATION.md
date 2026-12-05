@@ -1,10 +1,6 @@
 # Migration evidence
 
 Civilian habitat board, teaching ECLSS budget and berthing mass/volume/power placeholders.
-The project was extracted from the historical ISM monorepo revision
-`1e7f6c93bb9fa88a6060b67d5cb8532861da5914`. Standalone CI no longer checks out that
-source tree.
-
 Current study CI (`.github/workflows/space-station.yml`):
 
 - Pins [`ism-kicad-library`](https://github.com/international-squirrel-machines/ism-kicad-library)
