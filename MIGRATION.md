@@ -8,10 +8,16 @@ source tree.
 Current study CI (`.github/workflows/space-station.yml`):
 
 - Pins [`ism-kicad-library`](https://github.com/international-squirrel-machines/ism-kicad-library)
-  at `75ca79338607d014f96ca0aa0fdbeac130050ae1` as `common/`
+  at `03ef1296e7b5082cb1ba091fed146666599f1cbb` as `common/`
 - Runs ERC/DRC, Gerber/drill/pos export, OpenSCAD STL, and the ECLSS teaching example
   against this repository only
 - Regenerates / checks the habitat-board CPL via `.github/generate_cpl.py`
+
+CAD verify / device-projects CI also pins
+[`ism-hardware-build-tools`](https://github.com/international-squirrel-machines/ism-hardware-build-tools)
+at `c3c0c61636a2f96c0ee50e68ff98bfe933381b8f` as `scripts/` and
+[`ism-cad-verifier`](https://github.com/international-squirrel-machines/ism-cad-verifier)
+at `69b12c03051669784ef25d67d9bab177906ffdce` as `tools/`. No private SW checkout.
 
 From the standalone root, with KiCad 8 and OpenSCAD installed and `common/` pointing at
 the pinned library checkout:

@@ -3,6 +3,9 @@
 **Program ID:** ISM-SSN-1 (study name TBD)  
 **Status:** design note → KiCad → structural → Gerbers/STL → BOM/assembly in-tree; polish / inquire still open.
 
+Device brief: [`docs/device-brief.md`](docs/device-brief.md) (local copy) · handbook
+[`devices/space-station.md`](https://github.com/international-squirrel-machines/ism-hardware-handbook/blob/main/devices/space-station.md).
+
 ## Prior slices
 Design-note (modules / power / ECLSS / docking / avionics). KiCad habitat board. Structural shells / berthing rings / truss. Gerbers + STL. This PR adds educational master BOM + assembly sequence.
 
@@ -18,6 +21,7 @@ Design-note (modules / power / ECLSS / docking / avionics). KiCad habitat board.
 
 | Path | Role |
 |------|------|
+| `docs/device-brief.md` | Device brief (handbook mirror) |
 | `docs/design-note.md` | Modules, power, life support, docking, avionics |
 | `docs/structural.md` | Habitat/node/lab shells + truss study |
 | `docs/fab-mechanical.md` | Gerber + STL notes |

@@ -22,7 +22,7 @@ resolve through the pinned org library:
 | `fp-lib-table` | `${KIPRJMOD}/../common/kicad/ISM.pretty` |
 
 Checkout / symlink [`international-squirrel-machines/ism-kicad-library`](https://github.com/international-squirrel-machines/ism-kicad-library) at
-`75ca79338607d014f96ca0aa0fdbeac130050ae1` as `common/` (CI does this automatically).
+`03ef1296e7b5082cb1ba091fed146666599f1cbb` as `common/` (CI does this automatically).
 
 ## Schematic / PCB (`ism-station-hab`)
 

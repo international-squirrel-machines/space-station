@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  LIBRARY_REF: 75ca79338607d014f96ca0aa0fdbeac130050ae1
+  LIBRARY_REF: 03ef1296e7b5082cb1ba091fed146666599f1cbb
 
 jobs:
   study:
@@ -28,7 +28,9 @@ jobs:
       - name: Pin ism-kicad-library as common/
         run: |
           set -euo pipefail
-          ln -sfn "$GITHUB_WORKSPACE/.deps/library" "$GITHUB_WORKSPACE/common"
+          # Relative symlink so the KiCad container bind-mount still resolves.
+          ln -sfn .deps/library common
+          ln -sfn library .deps/common
           test -f common/kicad/ISM.kicad_sym
           test -d common/kicad/ISM.pretty
           git -C .deps/library rev-parse HEAD | grep -qx "$LIBRARY_REF"
