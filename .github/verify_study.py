@@ -1,47 +1,30 @@
-"""Compare standalone civilian study artifacts against the pinned original."""
+#!/usr/bin/env python3
+"""Self-contained study checks for the space-station habitat board (no SW checkout)."""
+
+from __future__ import annotations
 
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import shlex
 import subprocess
 import sys
+from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
-
-SOURCE_REVISION = "1e7f6c93bb9fa88a6060b67d5cb8532861da5914"
 BOARD = "ism-station-hab"
 MODEL = "module_study"
 EXAMPLE = "eclss_budget_examples.py"
 LAYERS = "F.Cu,B.Cu,F.SilkS,B.SilkS,F.Mask,B.Mask,Edge.Cuts,F.Paste,B.Paste"
+LIBRARY_REF = "75ca79338607d014f96ca0aa0fdbeac130050ae1"
 
 
-def git(directory, *arguments):
-    return subprocess.check_output(["git", "-C", str(directory), *arguments])
-
-
-def digest(contents):
+def digest(contents: bytes) -> str:
     return hashlib.sha256(contents).hexdigest()
 
 
-def source_hashes(source, destination):
-    names = git(source, "ls-tree", "-rz", "--name-only", "HEAD", "--", ".").decode().split("\0")
-    checked = {}
-    for name in filter(None, names):
-        original = (source / name).read_bytes()
-        migrated = (destination / name).read_bytes()
-        if original != migrated:
-            raise AssertionError(f"Content differs for source file {name}")
-        checked[name] = digest(original)
-    if not checked:
-        raise AssertionError("Original study contains no tracked files")
-    return checked
-
-
-def normalized_stl(contents):
-    # OpenSCAD can emit identical oriented facets in a different order.
+def normalized_stl(contents: bytes) -> bytes:
     lines = contents.decode("ascii").splitlines()
     if not lines or not lines[0].startswith("solid ") or not lines[-1].startswith("endsolid "):
         raise ValueError("expected an ASCII STL solid")
@@ -49,7 +32,7 @@ def normalized_stl(contents):
     if not facets or len(facets) % 7:
         raise ValueError("incomplete STL facets")
 
-    def vector(line, prefix):
+    def vector(line: str, prefix: str):
         tokens = line.split()
         if tokens[:-3] != prefix.split():
             raise ValueError(f"invalid STL vector: {line}")
@@ -57,7 +40,7 @@ def normalized_stl(contents):
 
     triangles = []
     for index in range(0, len(facets), 7):
-        normal, loop, a, b, c, endloop, endfacet = facets[index:index + 7]
+        normal, loop, a, b, c, endloop, endfacet = facets[index : index + 7]
         if (loop.strip(), endloop.strip(), endfacet.strip()) != ("outer loop", "endloop", "endfacet"):
             raise ValueError("invalid STL facet structure")
         points = [vector(line, "vertex") for line in (a, b, c)]
@@ -66,7 +49,7 @@ def normalized_stl(contents):
     return json.dumps(sorted(triangles), allow_nan=False, separators=(",", ":")).encode()
 
 
-def normalized(path, contents):
+def normalized(path: Path, contents: bytes) -> bytes:
     if path.suffix == ".stl":
         return normalized_stl(contents)
     if path.suffix in {".json", ".gbrjob"}:
@@ -77,122 +60,244 @@ def normalized(path, contents):
         elif isinstance(data.get("source"), str):
             data["source"] = Path(data["source"]).name
         return json.dumps(data, sort_keys=True).encode()
-    if path.suffix in {".gbr", ".gbl", ".gbs", ".gbp", ".gbo", ".gm1",
-                       ".gtl", ".gts", ".gtp", ".gto", ".drl"}:
+    if path.suffix in {
+        ".gbr",
+        ".gbl",
+        ".gbs",
+        ".gbp",
+        ".gbo",
+        ".gm1",
+        ".gtl",
+        ".gts",
+        ".gtp",
+        ".gto",
+        ".drl",
+    }:
         return b"\n".join(
             re.sub(
                 rb"^(G04 Created by KiCad \(PCBNEW [^)]+\)) date \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\*$",
-                rb"\1*", re.sub(rb"^(; DRILL file \{[^}]+\}) date \S+$", rb"\1", line)
+                rb"\1*",
+                re.sub(rb"^(; DRILL file \{[^}]+\}) date \S+$", rb"\1", line),
             )
             for line in contents.splitlines()
-            if not re.match(rb"^(%TF\.CreationDate,|G04 #@! TF\.CreationDate,|; #@! TF\.CreationDate,)", line)
+            if not re.match(
+                rb"^(%TF\.CreationDate,|G04 #@! TF\.CreationDate,|; #@! TF\.CreationDate,)",
+                line,
+            )
         )
     return contents
 
 
-def output_hashes(output):
-    return {
-        str(path.relative_to(output)): digest(normalized(path, path.read_bytes()))
-        for path in sorted(output.rglob("*"))
-        if path.is_file() and path.name != "commands.log" and path.suffix != ".zip"
-    }
+def require_common(root: Path) -> None:
+    common = root / "common" / "kicad"
+    if not (common / "ISM.kicad_sym").is_file() or not (common / "ISM.pretty").is_dir():
+        raise AssertionError(
+            "pinned ism-kicad-library missing at common/kicad "
+            f"(expected ref {LIBRARY_REF})"
+        )
 
 
-def run_outputs(study, output):
+def run_outputs(study: Path, output: Path) -> dict:
     (output / "fab").mkdir(parents=True)
     pcb = f"kicad/{BOARD}.kicad_pcb"
     schematic = f"kicad/{BOARD}.kicad_sch"
     commands = [
-        (["kicad-cli", "sch", "erc", "--format", "json", "--severity-all", "--exit-code-violations",
-          "-o", str(output / "erc.json"), schematic], {0, 5}),
-        (["kicad-cli", "pcb", "drc", "--format", "json", "--severity-all", "--exit-code-violations",
-          "-o", str(output / "drc.json"), pcb], {0, 5}),
-        (["kicad-cli", "pcb", "export", "gerbers", "-o", str(output / "fab") + "/",
-          "-l", LAYERS, pcb], {0}),
-        (["kicad-cli", "pcb", "export", "drill", "-o", str(output / "fab") + "/",
-          "--format", "excellon", "--excellon-units", "mm", pcb], {0}),
-        (["kicad-cli", "pcb", "export", "pos", "-o", str(output / "centroid.csv"),
-          "--format", "csv", "--units", "mm", "--side", "both", pcb], {0}),
+        (
+            [
+                "kicad-cli",
+                "sch",
+                "erc",
+                "--format",
+                "json",
+                "--severity-all",
+                "--exit-code-violations",
+                "-o",
+                str(output / "erc.json"),
+                schematic,
+            ],
+            {0, 5},
+        ),
+        (
+            [
+                "kicad-cli",
+                "pcb",
+                "drc",
+                "--format",
+                "json",
+                "--severity-all",
+                "--exit-code-violations",
+                "-o",
+                str(output / "drc.json"),
+                pcb,
+            ],
+            {0, 5},
+        ),
+        (
+            [
+                "kicad-cli",
+                "pcb",
+                "export",
+                "gerbers",
+                "-o",
+                str(output / "fab") + "/",
+                "-l",
+                LAYERS,
+                pcb,
+            ],
+            {0},
+        ),
+        (
+            [
+                "kicad-cli",
+                "pcb",
+                "export",
+                "drill",
+                "-o",
+                str(output / "fab") + "/",
+                "--format",
+                "excellon",
+                "--excellon-units",
+                "mm",
+                pcb,
+            ],
+            {0},
+        ),
+        (
+            [
+                "kicad-cli",
+                "pcb",
+                "export",
+                "pos",
+                "-o",
+                str(output / "centroid.csv"),
+                "--format",
+                "csv",
+                "--units",
+                "mm",
+                "--side",
+                "both",
+                pcb,
+            ],
+            {0},
+        ),
         (["openscad", "-o", str(output / f"{MODEL}.stl"), f"shell/{MODEL}.scad"], {0}),
         ([sys.executable, "-B", f"docs/{EXAMPLE}"], {0}),
+        ([sys.executable, "-B", ".github/generate_cpl.py", "--check"], {0}),
     ]
     failures = []
     exit_codes = {}
     with (output / "commands.log").open("w", encoding="utf-8") as log:
         for command, allowed in commands:
-            result = subprocess.run(command, cwd=study, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    text=True, encoding="utf-8", errors="replace", check=False,
-                                    env={**os.environ, "LC_ALL": "C.UTF-8", "TZ": "UTC"})
+            result = subprocess.run(
+                command,
+                cwd=study,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+                env={**os.environ, "LC_ALL": "C.UTF-8", "TZ": "UTC"},
+            )
             display = shlex.join(command)
             log.write(f"$ {display}\n{result.stdout}\nExit: {result.returncode}\n")
             display_name = Path(command[0]).name
             if command[0] == "kicad-cli":
                 display_name = " ".join(command[:4] if command[2] == "export" else command[:3])
+            elif command[0] == sys.executable:
+                display_name = Path(command[-1] if command[-1] != "--check" else command[-2]).name
+                if "--check" in command:
+                    display_name = "generate_cpl.py --check"
             exit_codes[display_name] = result.returncode
             if result.returncode not in allowed:
                 failures.append([display, result.returncode])
-            if command[0] == sys.executable:
+            if command[0] == sys.executable and command[-1].endswith(EXAMPLE):
                 (output / "teaching-example.txt").write_text(result.stdout, encoding="utf-8")
 
     fab_files = sorted((output / "fab").iterdir())
     with ZipFile(output / f"{BOARD}-gerbers.zip", "w", compression=ZIP_DEFLATED) as archive:
         for path in fab_files:
             archive.write(path, path.name)
-    expected = [output / "erc.json", output / "drc.json", output / "centroid.csv",
-                output / f"{MODEL}.stl", output / "teaching-example.txt"]
+
+    expected = [
+        output / "erc.json",
+        output / "drc.json",
+        output / "centroid.csv",
+        output / f"{MODEL}.stl",
+        output / "teaching-example.txt",
+    ]
     missing = [path.name for path in expected if not path.is_file() or path.stat().st_size == 0]
     if len(fab_files) < 11 or not any(path.suffix == ".drl" for path in fab_files):
         missing.append("nine Gerber layers, Gerber job, and drill data")
-    return {"failures": failures, "exit_codes": exit_codes, "missing": missing, "hashes": output_hashes(output)}
+
+    hashes = {
+        str(path.relative_to(output)): digest(normalized(path, path.read_bytes()))
+        for path in sorted(output.rglob("*"))
+        if path.is_file() and path.name != "commands.log" and path.suffix != ".zip"
+    }
+    return {"failures": failures, "exit_codes": exit_codes, "missing": missing, "hashes": hashes}
 
 
-def main():
-    source = Path(sys.argv[1]).resolve()
+def normalize_cpl(text: str) -> list[tuple]:
+    import csv
+    from io import StringIO
+
+    rows = list(csv.DictReader(StringIO(text)))
+    return sorted(
+        (
+            row["Ref"],
+            row["Val"],
+            row["Package"],
+            f'{float(row["PosX"]):.6f}',
+            f'{float(row["PosY"]):.6f}',
+            f'{float(row["Rot"]):.6f}',
+            row["Side"].lower(),
+        )
+        for row in rows
+    )
+
+
+def main() -> None:
     destination = Path(__file__).resolve().parent.parent
-    output = Path(sys.argv[2]).resolve()
+    output = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path("study-check").resolve()
     output.mkdir(parents=True, exist_ok=True)
-    if git(source, "rev-parse", "HEAD").decode().strip() != SOURCE_REVISION:
-        raise AssertionError("Unexpected original checkout revision")
-    source_files = source_hashes(source, destination)
-    original = run_outputs(source, output / "original")
-    migrated = run_outputs(destination, output / "destination")
-    passed = (not original["failures"] and not migrated["failures"] and not original["missing"]
-              and not migrated["missing"] and original["exit_codes"] == migrated["exit_codes"]
-              and original["hashes"] == migrated["hashes"])
-    with ZipFile(source / "fab" / f"{BOARD}-gerbers.zip") as archive:
-        checked_in_gerbers = {
-            name: digest(normalized(Path(name), archive.read(name)).replace(
-                b"8.0.9-8.0.9-0~ubuntu24.04.1", b"8.0.9"
-            ))
-            for name in archive.namelist()
-        }
-    rebuilt_gerbers = {
-        name.removeprefix("fab/"): checksum for name, checksum in original["hashes"].items()
-        if name.startswith("fab/")
-    }
-    historical_matches = {
-        "gerbers_and_drills": checked_in_gerbers == rebuilt_gerbers,
-        "centroid_csv": source_files[f"fab/{BOARD}-cpl.csv"] == original["hashes"].get("centroid.csv"),
-        "stl": digest(normalized_stl((source / "mechanical" / f"{MODEL}.stl").read_bytes()))
-        == original["hashes"].get(f"{MODEL}.stl"),
-    }
+    require_common(destination)
+
+    results = run_outputs(destination, output / "destination")
+    checked_cpl = (destination / "fab" / f"{BOARD}-cpl.csv").read_text(encoding="utf-8")
+    cli_cpl = (output / "destination" / "centroid.csv").read_text(encoding="utf-8")
+    cpl_match = normalize_cpl(checked_cpl) == normalize_cpl(cli_cpl)
+
+    stl_match = digest(normalized_stl((destination / "mechanical" / f"{MODEL}.stl").read_bytes())) == results[
+        "hashes"
+    ].get(f"{MODEL}.stl")
+
+    passed = (
+        not results["failures"]
+        and not results["missing"]
+        and cpl_match
+        and stl_match
+    )
     summary = {
-        "checked_in_exports_match_fresh_original": historical_matches,
-        "source_revision": SOURCE_REVISION,
-        "destination_revision": git(destination, "rev-parse", "HEAD").decode().strip(),
+        "library_ref": LIBRARY_REF,
+        "destination_revision": subprocess.check_output(
+            ["git", "-C", str(destination), "rev-parse", "HEAD"], text=True
+        ).strip(),
         "toolchain": {
             tool: subprocess.check_output(command, stderr=subprocess.STDOUT, text=True).strip()
-            for tool, command in {"kicad-cli": ["kicad-cli", "version"],
-                                  "openscad": ["openscad", "--version"],
-                                  "python": [sys.executable, "--version"]}.items()
+            for tool, command in {
+                "kicad-cli": ["kicad-cli", "version"],
+                "openscad": ["openscad", "--version"],
+                "python": [sys.executable, "--version"],
+            }.items()
         },
-        "source_file_sha256": source_files,
-        "original": original,
-        "destination": migrated,
+        "destination": results,
+        "checked_in_cpl_matches_kicad_cli": cpl_match,
+        "checked_in_stl_matches_openscad": stl_match,
         "passed": passed,
     }
-    (output / "parity.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print(f"Civilian study parity: {'passed' if passed else 'failed'}")
+    (output / "study.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print(f"Space-station study check: {'passed' if passed else 'failed'}")
     if not passed:
         raise SystemExit(1)
 

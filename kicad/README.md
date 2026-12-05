@@ -10,13 +10,19 @@ Habitat / civil-station study board for ISM-SSN-1. Open with **KiCad 8**.
 - **No** ITAR/EAR station or weapon designs
 - Attitude / GN&C later boards stay station-keeping — **not** weapons pointing
 
-## Project-local libraries
+## Shared library pin
+
+Study symbols / footprints that remain on the board are embedded in
+`ism-station-hab.kicad_sch` / `ism-station-hab.kicad_pcb`. Fresh library lookups
+resolve through the pinned org library:
 
 | File | Role |
 |------|------|
-| `sym-lib-table` | `ISM.kicad_sym` |
-| `fp-lib-table` | `ISM.pretty/` |
-| `ISM.kicad_sym` / `ISM.pretty/` | Study MCU, IMU, RADIO, CONN |
+| `sym-lib-table` | `${KIPRJMOD}/../common/kicad/ISM.kicad_sym` |
+| `fp-lib-table` | `${KIPRJMOD}/../common/kicad/ISM.pretty` |
+
+Checkout / symlink [`international-squirrel-machines/ism-kicad-library`](https://github.com/international-squirrel-machines/ism-kicad-library) at
+`75ca79338607d014f96ca0aa0fdbeac130050ae1` as `common/` (CI does this automatically).
 
 ## Schematic / PCB (`ism-station-hab`)
 
