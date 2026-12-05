@@ -1,0 +1,5 @@
+# Local pin checkouts used by KiCad lib tables / CI
+/common
+/.deps
+/study-check
+/*.stl.bak
