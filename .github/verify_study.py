@@ -17,7 +17,7 @@ BOARD = "ism-station-hab"
 MODEL = "module_study"
 EXAMPLE = "eclss_budget_examples.py"
 LAYERS = "F.Cu,B.Cu,F.SilkS,B.SilkS,F.Mask,B.Mask,Edge.Cuts,F.Paste,B.Paste"
-LIBRARY_REF = "75ca79338607d014f96ca0aa0fdbeac130050ae1"
+LIBRARY_REF = "03ef1296e7b5082cb1ba091fed146666599f1cbb"
 
 
 def digest(contents: bytes) -> str:
